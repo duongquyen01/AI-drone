@@ -17,6 +17,7 @@ import {
   SAMPLE_PASTE_TEMPLATE,
   buildThirdPartyPrompt,
   parseQuestionsFromPastedText,
+  resolvePromptFields,
 } from "../utils/questionImporter.ts";
 
 interface QuestionManagerModalProps {
@@ -54,6 +55,26 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+function HighlightedPromptField({
+  value,
+  isCustom,
+}: {
+  value: string;
+  isCustom: boolean;
+}) {
+  return (
+    <mark
+      className={
+        isCustom
+          ? "rounded bg-emerald-100 px-1 py-0.5 font-bold text-emerald-900 ring-1 ring-emerald-300"
+          : "rounded bg-amber-200 px-1 py-0.5 font-bold text-amber-950 ring-1 ring-amber-400"
+      }
+    >
+      {value}
+    </mark>
+  );
+}
+
 export function QuestionManagerModal({
   customQuestions,
   onImportQuestions,
@@ -64,11 +85,14 @@ export function QuestionManagerModal({
   const [importMode, setImportMode] = useState<"append" | "replace">("append");
   const [pasteText, setPasteText] = useState<string>("");
   const [showGuide, setShowGuide] = useState<boolean>(false);
-  const [showPromptBox, setShowPromptBox] = useState<boolean>(false);
+  const [showPromptBox, setShowPromptBox] = useState<boolean>(true);
   const [promptTopic, setPromptTopic] = useState<string>(DEFAULT_PROMPT_OPTIONS.topic);
-  const [promptCount, setPromptCount] = useState<number>(DEFAULT_PROMPT_OPTIONS.count);
+  const [promptCount, setPromptCount] = useState<string>(DEFAULT_PROMPT_OPTIONS.count);
   const [promptAudience, setPromptAudience] = useState<string>(
     DEFAULT_PROMPT_OPTIONS.audience,
+  );
+  const [promptDifficulty, setPromptDifficulty] = useState<string>(
+    DEFAULT_PROMPT_OPTIONS.difficulty,
   );
   const [copiedPrompt, setCopiedPrompt] = useState<boolean>(false);
   const copyTimerRef = useRef<number | null>(null);
@@ -87,11 +111,14 @@ export function QuestionManagerModal({
     };
   }, []);
 
-  const generatedPrompt = buildThirdPartyPrompt({
+  const promptOptions = {
     topic: promptTopic,
     count: promptCount,
     audience: promptAudience,
-  });
+    difficulty: promptDifficulty,
+  };
+  const resolvedFields = resolvePromptFields(promptOptions);
+  const generatedPrompt = buildThirdPartyPrompt(promptOptions);
 
   const handleCopyPrompt = async () => {
     const ok = await copyTextToClipboard(generatedPrompt);
@@ -107,7 +134,8 @@ export function QuestionManagerModal({
       setShowPromptBox(true);
       setFeedback({
         type: "error",
-        message: "Không thể tự động copy vào clipboard. Hãy bôi đen và copy trực tiếp trong khung Prompt bên dưới.",
+        message:
+          "Không thể tự động copy vào clipboard. Hãy bôi đen và copy trực tiếp trong khung Prompt bên dưới.",
         warnings: [],
       });
     }
@@ -119,7 +147,9 @@ export function QuestionManagerModal({
     if (result.error || result.questions.length === 0) {
       setFeedback({
         type: "error",
-        message: result.error || "Không tìm thấy câu hỏi hợp lệ trong đoạn văn đã dán.",
+        message:
+          result.error ||
+          "Không tìm thấy câu hỏi hợp lệ trong đoạn văn đã dán.",
         warnings: result.warnings,
       });
       return;
@@ -161,81 +191,76 @@ export function QuestionManagerModal({
           {/* Left Column: Standard Prompt + Direct Copy-Paste Input */}
           <div className="space-y-4 lg:col-span-6">
             {/* Standard Prompt Template Card */}
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-extrabold text-indigo-950 sm:text-sm">
-                    Chưa có sẵn bộ câu hỏi?
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-snug text-indigo-800">
-                    Copy Prompt mẫu gửi cho ChatGPT / Gemini rồi dán kết quả vào ô bên dưới.
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPrompt()}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors ${
-                      copiedPrompt
-                        ? "bg-emerald-600 hover:bg-emerald-700"
-                        : "bg-indigo-600 hover:bg-indigo-700"
-                    }`}
-                  >
-                    {copiedPrompt ? (
-                      <>
-                        <Check className="h-3.5 w-3.5" />
-                        <span>Đã copy!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Copy Prompt mẫu</span>
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowPromptBox((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    <span>{showPromptBox ? "Thu gọn" : "Tùy chỉnh Prompt"}</span>
-                  </button>
-                </div>
+            <div className="space-y-2.5 rounded-xl border border-indigo-200 bg-indigo-50/60 p-3.5">
+              <div>
+                <p className="text-xs font-extrabold text-indigo-950 sm:text-sm">
+                  Chưa có sẵn bộ câu hỏi? Dùng Prompt mẫu chuẩn
+                </p>
+                <p className="mt-0.5 text-[11px] leading-snug text-indigo-800">
+                  Điền nhanh các ô bên dưới hoặc copy Prompt rồi tự sửa phần tô vàng trước khi gửi cho ChatGPT / Gemini.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPrompt()}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-white shadow-sm transition-colors ${
+                    copiedPrompt
+                      ? "bg-emerald-600 hover:bg-emerald-700"
+                      : "bg-indigo-600 hover:bg-indigo-700"
+                  }`}
+                >
+                  {copiedPrompt ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" />
+                      <span>Đã copy!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Prompt mẫu</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowPromptBox((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-indigo-800 hover:bg-indigo-100/60"
+                >
+                  <Wand2 className="h-3.5 w-3.5" />
+                  <span>{showPromptBox ? "Thu gọn" : "Tùy chỉnh & Xem Prompt"}</span>
+                </button>
               </div>
 
               {showPromptBox && (
-                <div className="mt-3 space-y-2.5 border-t border-indigo-200/80 pt-3">
-                  <div className="grid gap-2 sm:grid-cols-12">
-                    <div className="sm:col-span-5">
+                <div className="space-y-2.5 border-t border-indigo-200/80 pt-3">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    <div>
                       <label className="block text-[11px] font-bold text-indigo-950">
-                        Chủ đề
+                        Chủ đề cần tạo
                       </label>
                       <input
                         type="text"
                         value={promptTopic}
                         onChange={(e) => setPromptTopic(e.target.value)}
-                        placeholder="Ví dụ: Toán lớp 4, Khoa học..."
+                        placeholder="VD: Toán lớp 4, Lịch sử, Tiếng Anh..."
                         className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500"
                       />
                     </div>
-                    <div className="sm:col-span-3">
+                    <div>
                       <label className="block text-[11px] font-bold text-indigo-950">
-                        Số câu
+                        Số lượng câu hỏi
                       </label>
                       <input
-                        type="number"
-                        min={1}
-                        max={45}
+                        type="text"
                         value={promptCount}
-                        onChange={(e) => {
-                          const v = Number(e.target.value);
-                          setPromptCount(Number.isFinite(v) ? v : 10);
-                        }}
+                        onChange={(e) => setPromptCount(e.target.value)}
+                        placeholder="VD: 10"
                         className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 outline-none focus:border-indigo-500"
                       />
                     </div>
-                    <div className="sm:col-span-4">
+                    <div>
                       <label className="block text-[11px] font-bold text-indigo-950">
                         Đối tượng / Lớp
                       </label>
@@ -243,20 +268,78 @@ export function QuestionManagerModal({
                         type="text"
                         value={promptAudience}
                         onChange={(e) => setPromptAudience(e.target.value)}
-                        placeholder="Học sinh tiểu học"
+                        placeholder="VD: Học sinh lớp 5"
+                        className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-indigo-950">
+                        Mức độ
+                      </label>
+                      <input
+                        type="text"
+                        value={promptDifficulty}
+                        onChange={(e) => setPromptDifficulty(e.target.value)}
+                        placeholder="VD: Dễ / Trung bình / Nâng cao"
                         className="mt-1 w-full rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-indigo-500"
                       />
                     </div>
                   </div>
 
-                  <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap rounded-lg border border-indigo-100 bg-white p-2.5 font-mono text-[11px] leading-relaxed text-slate-700 select-text">
-                    {generatedPrompt}
-                  </pre>
+                  {/* Highlight Legend */}
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-indigo-900">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="rounded bg-amber-200 px-1.5 py-0.5 font-bold text-amber-950 ring-1 ring-amber-400">
+                        [NHẬP ...]
+                      </span>
+                      <span>Phần cần sửa / thay thế</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-bold text-emerald-900 ring-1 ring-emerald-300">
+                        Đã điền
+                      </span>
+                      <span>Thông tin của bạn</span>
+                    </span>
+                  </div>
+
+                  {/* Highlighted Live Prompt Preview */}
+                  <div className="max-h-48 overflow-y-auto whitespace-pre-wrap rounded-lg border border-indigo-100 bg-white p-3 font-mono text-[11px] leading-relaxed text-slate-700 select-text">
+                    {"Hãy đóng vai giáo viên tạo giúp tôi đúng "}
+                    <HighlightedPromptField
+                      value={resolvedFields.count.value}
+                      isCustom={resolvedFields.count.isCustom}
+                    />
+                    {' câu hỏi trắc nghiệm tiếng Việt về chủ đề "'}
+                    <HighlightedPromptField
+                      value={resolvedFields.topic.value}
+                      isCustom={resolvedFields.topic.isCustom}
+                    />
+                    {'", dành cho đối tượng "'}
+                    <HighlightedPromptField
+                      value={resolvedFields.audience.value}
+                      isCustom={resolvedFields.audience.isCustom}
+                    />
+                    {'", mức độ "'}
+                    <HighlightedPromptField
+                      value={resolvedFields.difficulty.value}
+                      isCustom={resolvedFields.difficulty.isCustom}
+                    />
+                    {'".\n\n'}
+                    {"Yêu cầu bắt buộc về định dạng để trò chơi đọc được tự động:\n"}
+                    {"- Mỗi câu hỏi ngắn gọn, rõ ràng, có đúng 4 lựa chọn A, B, C, D (mỗi lựa chọn dưới 15 từ) và chỉ có 1 đáp án đúng duy nhất.\n"}
+                    {"- Phân bổ đều vị trí đáp án đúng (A, B, C, D), không dồn vào một chữ cái.\n"}
+                    {"- Không viết lời mở đầu, không viết lời kết, không kẻ bảng Markdown, chỉ xuất danh sách câu hỏi theo đúng mẫu sau:\n\n"}
+                    {"Câu 1: [Nội dung câu hỏi]\nChủ đề: [Tên chủ đề ngắn]\nA. [Lựa chọn A]\nB. [Lựa chọn B]\nC. [Lựa chọn C]\nD. [Lựa chọn D]\nĐáp án: [Chỉ ghi 1 chữ cái A, B, C hoặc D]\nGiải thích: [Giải thích ngắn gọn 1–2 câu dễ hiểu]"}
+                  </div>
 
                   <button
                     type="button"
                     onClick={() => void handleCopyPrompt()}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+                    className={`inline-flex w-full items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold text-white transition-colors ${
+                      copiedPrompt
+                        ? "bg-emerald-600 hover:bg-emerald-700"
+                        : "bg-indigo-600 hover:bg-indigo-700"
+                    }`}
                   >
                     {copiedPrompt ? (
                       <>
@@ -322,10 +405,10 @@ export function QuestionManagerModal({
 
             <div>
               <textarea
-                rows={8}
+                rows={6}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={`Dán đoạn văn câu hỏi từ công cụ thứ 3 vào đây, ví dụ:\n\nCâu 1: Trí tuệ nhân tạo (AI) giúp ích gì?\nA. Phát hiện cây thiếu nước qua hình ảnh\nB. Làm trời tự đổ mưa\nĐáp án: A\nGiải thích: Camera AI giúp phát hiện cây khô héo.`}
+                placeholder={`Dán đoạn văn câu hỏi từ công cụ thứ 3 vào đây, ví dụ:\n\nCâu 1: Nội dung câu hỏi?\nA. Lựa chọn A\nB. Lựa chọn B\nC. Lựa chọn C\nD. Lựa chọn D\nĐáp án: B\nGiải thích: ...`}
                 className="w-full rounded-xl border border-slate-300 bg-slate-50 p-3.5 text-xs leading-relaxed text-slate-800 outline-none focus:border-sky-500 focus:bg-white sm:text-sm"
               />
             </div>
@@ -414,7 +497,7 @@ Hoặc dùng dấu tích [x] / ✅ / (đúng), bảng đáp án cuối bài, ho�
                     Chưa có câu hỏi tự nhập nào
                   </p>
                   <p className="mt-1 text-xs text-slate-500">
-                    Bạn có thể bấm &ldquo;Copy Prompt mẫu&rdquo; để nhờ ChatGPT / Gemini tạo bộ câu hỏi, rồi dán kết quả vào ô bên trái.
+                    Điền chủ đề mong muốn (hoặc sửa phần tô vàng trong Prompt mẫu), gửi cho ChatGPT / Gemini rồi dán kết quả vào ô bên trái.
                   </p>
                 </div>
               ) : (

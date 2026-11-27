@@ -6,39 +6,74 @@ export interface ImportResult {
   error?: string;
 }
 
+export const PROMPT_PLACEHOLDERS = {
+  count: "[NHẬP SỐ LƯỢNG CÂU, VD: 10]",
+  topic: "[NHẬP CHỦ ĐỀ MONG MUỐN]",
+  audience: "[NHẬP ĐỐI TƯỢNG / LỚP / ĐỘ TUỔI]",
+  difficulty: "[NHẬP MỨC ĐỘ: Dễ / Trung bình / Nâng cao]",
+} as const;
+
 export interface PromptTemplateOptions {
   topic: string;
-  count: number;
+  count: string;
   audience: string;
+  difficulty: string;
 }
 
 export const DEFAULT_PROMPT_OPTIONS: PromptTemplateOptions = {
-  topic: "Kiến thức AI và nông nghiệp thông minh",
-  count: 10,
-  audience: "Học sinh tiểu học (lớp 1–5)",
+  topic: "",
+  count: "",
+  audience: "",
+  difficulty: "",
 };
+
+export function resolvePromptFields(
+  options?: Partial<PromptTemplateOptions>,
+): {
+  count: { value: string; isCustom: boolean };
+  topic: { value: string; isCustom: boolean };
+  audience: { value: string; isCustom: boolean };
+  difficulty: { value: string; isCustom: boolean };
+} {
+  const countVal = options?.count?.trim() || "";
+  const topicVal = options?.topic?.trim() || "";
+  const audienceVal = options?.audience?.trim() || "";
+  const difficultyVal = options?.difficulty?.trim() || "";
+
+  return {
+    count: {
+      value: countVal || PROMPT_PLACEHOLDERS.count,
+      isCustom: Boolean(countVal),
+    },
+    topic: {
+      value: topicVal || PROMPT_PLACEHOLDERS.topic,
+      isCustom: Boolean(topicVal),
+    },
+    audience: {
+      value: audienceVal || PROMPT_PLACEHOLDERS.audience,
+      isCustom: Boolean(audienceVal),
+    },
+    difficulty: {
+      value: difficultyVal || PROMPT_PLACEHOLDERS.difficulty,
+      isCustom: Boolean(difficultyVal),
+    },
+  };
+}
 
 export function buildThirdPartyPrompt(
   options?: Partial<PromptTemplateOptions>,
 ): string {
-  const topic =
-    options?.topic?.trim() || DEFAULT_PROMPT_OPTIONS.topic;
-  const rawCount = Number(options?.count);
-  const count = Number.isFinite(rawCount)
-    ? Math.max(1, Math.min(45, Math.floor(rawCount)))
-    : DEFAULT_PROMPT_OPTIONS.count;
-  const audience =
-    options?.audience?.trim() || DEFAULT_PROMPT_OPTIONS.audience;
+  const fields = resolvePromptFields(options);
 
   return [
-    `Hãy đóng vai giáo viên tạo giúp tôi đúng ${count} câu hỏi trắc nghiệm tiếng Việt về chủ đề "${topic}" dành cho đối tượng "${audience}" để dùng trong trò chơi Nông Trại AI 3D.`,
+    `Hãy đóng vai giáo viên tạo giúp tôi đúng ${fields.count.value} câu hỏi trắc nghiệm tiếng Việt về chủ đề "${fields.topic.value}", dành cho đối tượng "${fields.audience.value}", mức độ "${fields.difficulty.value}".`,
     "",
-    "Yêu cầu nội dung:",
-    "- Mỗi câu hỏi ngắn gọn, rõ ràng, dễ hiểu, có đúng 4 lựa chọn A, B, C, D (mỗi lựa chọn dưới 15 từ) và chỉ có 1 đáp án đúng duy nhất.",
+    "Yêu cầu bắt buộc về định dạng để trò chơi đọc được tự động:",
+    "- Mỗi câu hỏi ngắn gọn, rõ ràng, có đúng 4 lựa chọn A, B, C, D (mỗi lựa chọn dưới 15 từ) và chỉ có 1 đáp án đúng duy nhất.",
     "- Phân bổ đều vị trí đáp án đúng (A, B, C, D), không dồn vào một chữ cái.",
     "- Không viết lời mở đầu, không viết lời kết, không kẻ bảng Markdown, chỉ xuất danh sách câu hỏi theo đúng mẫu sau:",
     "",
-    "Câu 1: [Nội dung câu hỏi ngắn gọn, rõ ràng]",
+    "Câu 1: [Nội dung câu hỏi]",
     "Chủ đề: [Tên chủ đề ngắn]",
     "A. [Lựa chọn A]",
     "B. [Lựa chọn B]",
@@ -46,16 +81,6 @@ export function buildThirdPartyPrompt(
     "D. [Lựa chọn D]",
     "Đáp án: [Chỉ ghi 1 chữ cái A, B, C hoặc D]",
     "Giải thích: [Giải thích ngắn gọn 1–2 câu dễ hiểu]",
-    "",
-    "Ví dụ mẫu chuẩn:",
-    "Câu 1: Drone gắn camera AI bay trên cánh đồng giúp bác nông dân làm gì?",
-    "Chủ đề: Nông nghiệp thông minh",
-    "A. Làm trời tự đổ mưa",
-    "B. Phát hiện cây thiếu nước hoặc sâu bệnh để tưới đúng chỗ",
-    "C. Biến sỏi đá thành hạt giống",
-    "D. Nấu cơm cho cả gia đình",
-    "Đáp án: B",
-    "Giải thích: Camera AI trên drone phân tích lá cây để nhận biết chỗ nào cần tưới nước.",
   ].join("\n");
 }
 
