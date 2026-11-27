@@ -260,6 +260,11 @@ export function DroneArenaCanvas({
 
     // Keyboard State
     const keys: Record<string, boolean> = {};
+    const clearKeys = () => {
+      for (const k of Object.keys(keys)) {
+        keys[k] = false;
+      }
+    };
     const onKeyDown = (e: KeyboardEvent) => {
       keys[e.code] = true;
       if (
@@ -274,6 +279,7 @@ export function DroneArenaCanvas({
     };
     window.addEventListener("keydown", onKeyDown, { passive: false });
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearKeys);
 
     // Resize Handler
     const handleResize = () => {
@@ -319,6 +325,7 @@ export function DroneArenaCanvas({
     };
 
     const startNewTurn = () => {
+      clearKeys();
       drone.root.position.set(0, 0, 0);
       droneVelX = 0;
       droneVelZ = 0;
@@ -403,6 +410,18 @@ export function DroneArenaCanvas({
             flightEndedFired = true;
             soundEngine.stopSpray();
             soundEngine.playTurnEnd();
+            const speed = Math.hypot(droneVelX, droneVelZ);
+            onHudUpdateRef.current({
+              timeRemaining: 0,
+              totalDuration: flightDurationRef.current,
+              plantsWatered,
+              waterPoints,
+              combo,
+              maxCombo,
+              isSpraying: false,
+              speedPercent: Math.min(100, Math.round((speed / 14.5) * 100)),
+              nearbyThirstyCount: 0,
+            });
             onFlightCompleteRef.current({
               plantsWatered,
               waterPoints,
@@ -649,7 +668,7 @@ export function DroneArenaCanvas({
         const plot = plots[i];
         if (plot.state === "thirsty") {
           plot.waterBeacon.position.y =
-            2.35 + Math.sin(elapsed * 3.4 + plot.id * 0.7) * 0.18;
+            plot.waterBeaconBaseY + Math.sin(elapsed * 3.4 + plot.id * 0.7) * 0.18;
           plot.waterBeacon.rotation.y = elapsed * 1.4;
           if (plot.hydration > 0) {
             const stem = plot.plantGroup.children[0] as THREE.Mesh;
@@ -698,6 +717,7 @@ export function DroneArenaCanvas({
       soundEngine.stopSpray();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearKeys);
       window.removeEventListener("resize", handleResize);
       renderer.domElement.removeEventListener("webglcontextlost", handleContextLost);
       renderer.domElement.removeEventListener("webglcontextrestored", handleContextRestored);

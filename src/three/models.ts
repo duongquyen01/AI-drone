@@ -21,6 +21,7 @@ export interface CropPlotRig {
   leaves: THREE.Mesh[];
   bloomGroup: THREE.Group;
   waterBeacon: THREE.Group;
+  waterBeaconBaseY: number;
   progressRing: THREE.Mesh;
   soilMesh: THREE.Mesh;
   variant: CropVariant;
@@ -458,8 +459,9 @@ export function createCropPlot(
   }
 
   // 4. Floating water-drop beacon above thirsty plants
+  const waterBeaconBaseY = stemHeight + 1.35;
   const waterBeacon = new THREE.Group();
-  waterBeacon.position.y = stemHeight + 1.05;
+  waterBeacon.position.y = waterBeaconBaseY;
   const dropPts = [
     new THREE.Vector2(0, -0.28),
     new THREE.Vector2(0.2, -0.14),
@@ -487,6 +489,7 @@ export function createCropPlot(
     leaves,
     bloomGroup,
     waterBeacon,
+    waterBeaconBaseY,
     progressRing,
     soilMesh,
     variant,

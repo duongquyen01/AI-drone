@@ -1,10 +1,9 @@
 export type GameMode = "solo" | "teams";
 
-export type QuestionSource = "ai" | "offline";
+export type QuestionSource = "builtin" | "custom" | "mixed";
 
 export type GamePhase =
   | "setup"
-  | "loading_quiz"
   | "quiz"
   | "flight"
   | "turn_summary"

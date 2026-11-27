@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CheckCircle2, Clock, PlaneTakeoff, Sparkles, AlertCircle } from "lucide-react";
 import {
   FLIGHT_SECONDS_CORRECT,
@@ -28,19 +28,30 @@ export function QuizModal({
   onTakeOff,
 }: QuizModalProps) {
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  const takenOffRef = useRef(false);
 
   const hasAnswered = selectedIndex !== null;
   const isCorrect = selectedIndex === question.correctIndex;
   const unlockedSeconds = isCorrect ? FLIGHT_SECONDS_CORRECT : FLIGHT_SECONDS_WRONG;
 
-  const chooseOption = (idx: number) => {
-    if (hasAnswered) return;
-    setSelectedIndex(idx);
-    onAnswerSelected(idx === question.correctIndex);
-  };
+  const chooseOption = useCallback(
+    (idx: number) => {
+      if (hasAnswered) return;
+      setSelectedIndex(idx);
+      onAnswerSelected(idx === question.correctIndex);
+    },
+    [hasAnswered, onAnswerSelected, question.correctIndex],
+  );
+
+  const triggerTakeOff = useCallback(() => {
+    if (takenOffRef.current) return;
+    takenOffRef.current = true;
+    onTakeOff(unlockedSeconds, isCorrect);
+  }, [isCorrect, onTakeOff, unlockedSeconds]);
 
   useEffect(() => {
     setSelectedIndex(null);
+    takenOffRef.current = false;
   }, [question.id]);
 
   useEffect(() => {
@@ -52,16 +63,16 @@ export function QuizModal({
         if (e.key === "4" || e.key.toLowerCase() === "d") chooseOption(3);
       } else if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
-        onTakeOff(unlockedSeconds, isCorrect);
+        triggerTakeOff();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [chooseOption, hasAnswered, triggerTakeOff]);
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-slate-900/45 p-4 sm:p-6">
-      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-slate-900/45 p-4 sm:items-center sm:p-6">
+      <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Turn & Topic Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
           <div className="flex items-center gap-3">
@@ -175,7 +186,7 @@ export function QuizModal({
 
               <button
                 type="button"
-                onClick={() => onTakeOff(unlockedSeconds, isCorrect)}
+                onClick={triggerTakeOff}
                 className={`mt-4 flex w-full items-center justify-center gap-2 rounded-xl px-5 py-3.5 text-base font-bold text-white shadow-sm transition-colors ${
                   isCorrect
                     ? "bg-emerald-600 hover:bg-emerald-700"

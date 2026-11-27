@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { soundEngine } from "./audio/soundEngine.ts";
 import { DroneArenaCanvas, type JoystickVector } from "./components/DroneArenaCanvas.tsx";
 import { FlightHUD } from "./components/FlightHUD.tsx";
 import { LeaderboardModal } from "./components/LeaderboardModal.tsx";
 import { LobbySetup } from "./components/LobbySetup.tsx";
+import { QuestionManagerModal } from "./components/QuestionManagerModal.tsx";
 import { QuizModal } from "./components/QuizModal.tsx";
 import { VirtualJoystick } from "./components/VirtualJoystick.tsx";
-import { pickOfflineQuestions } from "./data/offlineQuestions.ts";
+import {
+  OFFLINE_ELEMENTARY_AI_QUESTIONS,
+  pickQuestionsFromPool,
+} from "./data/offlineQuestions.ts";
 import {
   FLIGHT_SECONDS_CORRECT,
   QUIZ_CORRECT_BONUS,
@@ -22,6 +25,7 @@ import {
 } from "./types/game.ts";
 
 const BEST_SCORE_STORAGE_KEY = "nong_trai_ai_best_solo_score";
+const CUSTOM_QUESTIONS_STORAGE_KEY = "nong_trai_ai_custom_questions_v1";
 
 function buildInitialTeams(): Team[] {
   return TEAM_PRESETS.map((preset, idx) => ({
@@ -46,39 +50,53 @@ function readSavedBestScore(): number {
   }
 }
 
+function readSavedCustomQuestions(): QuizQuestion[] {
+  try {
+    const raw = localStorage.getItem(CUSTOM_QUESTIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (q): q is QuizQuestion =>
+        Boolean(q) &&
+        typeof q.id === "string" &&
+        typeof q.question === "string" &&
+        Array.isArray(q.options) &&
+        q.options.length >= 2 &&
+        typeof q.correctIndex === "number" &&
+        q.correctIndex >= 0 &&
+        q.correctIndex < q.options.length,
+    );
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
   const [phase, setPhase] = useState<GamePhase>("setup");
   const [mode, setMode] = useState<GameMode>("teams");
   const [teamCount, setTeamCount] = useState<number>(4);
   const [roundsPerTeam, setRoundsPerTeam] = useState<number>(2);
-  const [questionSource, setQuestionSource] = useState<QuestionSource>("ai");
-  const [aiConfigured, setAiConfigured] = useState<boolean | null>(null);
+  const [customQuestions, setCustomQuestions] = useState<QuizQuestion[]>(
+    readSavedCustomQuestions,
+  );
+  const [questionSource, setQuestionSource] = useState<QuestionSource>("builtin");
+  const [isQuestionManagerOpen, setIsQuestionManagerOpen] = useState<boolean>(false);
   const [teams, setTeams] = useState<Team[]>(buildInitialTeams);
   const [savedBestSoloScore, setSavedBestSoloScore] = useState<number>(readSavedBestScore);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/health")
-      .then((res) => res.json())
-      .then((data: { aiConfigured?: boolean }) => {
-        if (!active) return;
-        const configured = Boolean(data.aiConfigured);
-        setAiConfigured(configured);
-        if (!configured) {
-          setQuestionSource("offline");
-        }
-      })
-      .catch(() => {
-        if (!active) return;
-        setAiConfigured(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    try {
+      localStorage.setItem(
+        CUSTOM_QUESTIONS_STORAGE_KEY,
+        JSON.stringify(customQuestions),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [customQuestions]);
 
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
-  const [quizError, setQuizError] = useState<string | null>(null);
   const [turnIndex, setTurnIndex] = useState<number>(0);
   const [turnKey, setTurnKey] = useState<number>(0);
   const [flightDuration, setFlightDuration] = useState<number>(FLIGHT_SECONDS_CORRECT);
@@ -126,6 +144,26 @@ export default function App() {
     );
   };
 
+  const handleImportQuestions = (
+    imported: QuizQuestion[],
+    importMode: "append" | "replace",
+  ) => {
+    setCustomQuestions((prev) =>
+      importMode === "replace" ? imported : [...prev, ...imported],
+    );
+    if (questionSource === "builtin" && imported.length > 0) {
+      setQuestionSource("custom");
+    }
+  };
+
+  const handleRemoveCustomQuestion = (id: string) => {
+    setCustomQuestions((prev) => prev.filter((q) => q.id !== id));
+  };
+
+  const handleClearCustomQuestions = () => {
+    setCustomQuestions([]);
+  };
+
   const resetScoresForSession = useCallback(() => {
     setTeams((prev) =>
       prev.map((t, idx) => ({
@@ -143,56 +181,38 @@ export default function App() {
     );
   }, [mode]);
 
-  const startSessionWithSource = useCallback(
-    async (sourceOverride?: QuestionSource) => {
-      const chosenSource = sourceOverride ?? questionSource;
-      if (sourceOverride) {
-        setQuestionSource(sourceOverride);
-      }
-      resetScoresForSession();
-      setTurnIndex(0);
-      setTurnSummary(null);
-      setQuizError(null);
+  const startSession = useCallback(() => {
+    if (questionSource === "custom" && customQuestions.length === 0) {
+      setIsQuestionManagerOpen(true);
+      return;
+    }
 
-      const neededQuestions = activeTeamCount * roundsPerTeam;
+    const pool =
+      questionSource === "builtin"
+        ? OFFLINE_ELEMENTARY_AI_QUESTIONS
+        : questionSource === "custom"
+          ? customQuestions
+          : [...customQuestions, ...OFFLINE_ELEMENTARY_AI_QUESTIONS];
 
-      if (chosenSource === "offline") {
-        setQuestions(pickOfflineQuestions(neededQuestions));
-        setPhase("quiz");
-        return;
-      }
+    if (pool.length === 0) {
+      setIsQuestionManagerOpen(true);
+      return;
+    }
 
-      setPhase("loading_quiz");
-      try {
-        const res = await fetch("/api/questions/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            count: neededQuestions,
-            sessionSeed: `${Date.now()}-${Math.floor(Math.random() * 10000)}`,
-          }),
-        });
-        const data = (await res.json()) as {
-          questions?: QuizQuestion[];
-          error?: string;
-        };
-        if (!res.ok || !Array.isArray(data.questions) || data.questions.length === 0) {
-          throw new Error(
-            data.error || "Không thể kết nối máy chủ tạo câu hỏi AI.",
-          );
-        }
-        setQuestions(data.questions);
-        setPhase("quiz");
-      } catch (err: unknown) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : "Đã xảy ra lỗi khi tạo câu hỏi AI.";
-        setQuizError(msg);
-      }
-    },
-    [activeTeamCount, questionSource, resetScoresForSession, roundsPerTeam],
-  );
+    resetScoresForSession();
+    setTurnIndex(0);
+    setTurnSummary(null);
+
+    const neededQuestions = activeTeamCount * roundsPerTeam;
+    setQuestions(pickQuestionsFromPool(pool, neededQuestions));
+    setPhase("quiz");
+  }, [
+    activeTeamCount,
+    customQuestions,
+    questionSource,
+    resetScoresForSession,
+    roundsPerTeam,
+  ]);
 
   const handleAnswerSelected = (isCorrect: boolean) => {
     setLastQuizCorrect(isCorrect);
@@ -244,22 +264,23 @@ export default function App() {
       const activeId = currentTeam.id;
       const quizBonus = lastQuizCorrect ? QUIZ_CORRECT_BONUS : 0;
       const turnTotalPoints = stats.waterPoints + quizBonus;
+      const updatedScore = currentTeam.score + stats.waterPoints;
+
+      if (mode === "solo" && updatedScore > savedBestSoloScore) {
+        setSavedBestSoloScore(updatedScore);
+        try {
+          localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(updatedScore));
+        } catch {
+          // ignore storage errors
+        }
+      }
 
       setTeams((prev) =>
         prev.map((t) => {
           if (t.id !== activeId) return t;
-          const updatedScore = t.score + stats.waterPoints;
-          if (mode === "solo" && updatedScore > savedBestSoloScore) {
-            setSavedBestSoloScore(updatedScore);
-            try {
-              localStorage.setItem(BEST_SCORE_STORAGE_KEY, String(updatedScore));
-            } catch {
-              // ignore storage errors
-            }
-          }
           return {
             ...t,
-            score: updatedScore,
+            score: t.score + stats.waterPoints,
             plantsWatered: t.plantsWatered + stats.plantsWatered,
           };
         }),
@@ -288,6 +309,7 @@ export default function App() {
       currentTeam.color,
       currentTeam.id,
       currentTeam.name,
+      currentTeam.score,
       flightDuration,
       lastQuizCorrect,
       mode,
@@ -337,7 +359,8 @@ export default function App() {
           teamCount={teamCount}
           roundsPerTeam={roundsPerTeam}
           questionSource={questionSource}
-          aiConfigured={aiConfigured}
+          customQuestions={customQuestions}
+          builtInCount={OFFLINE_ELEMENTARY_AI_QUESTIONS.length}
           teams={teams}
           savedBestSoloScore={savedBestSoloScore}
           onModeChange={(nextMode) => {
@@ -351,76 +374,28 @@ export default function App() {
           onTeamCountChange={setTeamCount}
           onRoundsChange={setRoundsPerTeam}
           onQuestionSourceChange={setQuestionSource}
+          onOpenQuestionManager={() => setIsQuestionManagerOpen(true)}
           onTeamNameChange={handleTeamNameChange}
           onResetTeamNames={handleResetTeamNames}
-          onStartGame={() => void startSessionWithSource()}
+          onStartGame={startSession}
         />
       )}
 
-      {/* Phase 2: Generating Fresh AI Questions */}
-      {phase === "loading_quiz" && (
-        <div className="fixed inset-0 z-30 flex items-center justify-center bg-slate-900/45 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-2xl sm:p-8">
-            {!quizError ? (
-              <>
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-50 text-sky-600">
-                  <Loader2 className="h-8 w-8 animate-spin" />
-                </div>
-                <h2 className="mt-4 text-xl font-extrabold text-slate-900">
-                  Đang tạo bộ câu hỏi AI mới...
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Gemini đang chuẩn bị {totalTurns} câu hỏi trắc nghiệm kiến thức AI cấp tiểu học cho ván chơi này.
-                </p>
-              </>
-            ) : (
-              <>
-                <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-600">
-                  <AlertTriangle className="h-8 w-8" />
-                </div>
-                <h2 className="mt-4 text-xl font-extrabold text-slate-900">
-                  Chưa thể tạo câu hỏi từ AI
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed text-slate-600">
-                  {quizError}
-                </p>
-                <div className="mt-6 space-y-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void startSessionWithSource("ai")}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-3 text-sm font-bold text-white hover:bg-sky-700"
-                  >
-                    <RefreshCw className="h-4 w-4" />
-                    <span>Thử tạo lại câu hỏi AI</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void startSessionWithSource("offline")}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <Sparkles className="h-4 w-4 text-emerald-600" />
-                    <span>Dùng bộ câu hỏi ngoại tuyến có sẵn</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuizError(null);
-                      setPhase("setup");
-                    }}
-                    className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
-                  >
-                    Quay lại sảnh thiết lập
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        </div>
+      {/* Question Import & Settings Modal (.md / .js) */}
+      {phase === "setup" && isQuestionManagerOpen && (
+        <QuestionManagerModal
+          customQuestions={customQuestions}
+          onImportQuestions={handleImportQuestions}
+          onRemoveQuestion={handleRemoveCustomQuestion}
+          onClearAll={handleClearCustomQuestions}
+          onClose={() => setIsQuestionManagerOpen(false)}
+        />
       )}
 
-      {/* Phase 3: Elementary AI Quiz Gate */}
+      {/* Phase 2: Quiz Gate */}
       {phase === "quiz" && currentQuestion && currentTeam && (
         <QuizModal
+          key={turnIndex}
           team={currentTeam}
           roundNumber={currentRoundNumber}
           totalRounds={roundsPerTeam}
@@ -430,7 +405,7 @@ export default function App() {
         />
       )}
 
-      {/* Phase 4: Active 3D Drone Flight HUD + Virtual Joystick */}
+      {/* Phase 3: Active 3D Drone Flight HUD + Virtual Joystick */}
       {phase === "flight" && currentTeam && (
         <>
           <FlightHUD
@@ -449,7 +424,7 @@ export default function App() {
         </>
       )}
 
-      {/* Phase 5 & 6: Turn Summary & Final Podium Leaderboard */}
+      {/* Phase 4 & 5: Turn Summary & Final Podium Leaderboard */}
       {(phase === "turn_summary" || phase === "podium") && (
         <LeaderboardModal
           isFinalPodium={phase === "podium"}
@@ -460,7 +435,7 @@ export default function App() {
           nextRoundNumber={nextRoundNumber}
           totalRounds={roundsPerTeam}
           onNextTurn={handleNextTurn}
-          onPlayAgain={() => void startSessionWithSource()}
+          onPlayAgain={startSession}
           onBackToLobby={() => setPhase("setup")}
         />
       )}

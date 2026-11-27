@@ -381,8 +381,35 @@ export const OFFLINE_ELEMENTARY_AI_QUESTIONS: QuizQuestion[] = [
   },
 ];
 
-export function pickOfflineQuestions(count: number): QuizQuestion[] {
-  const pool = [...OFFLINE_ELEMENTARY_AI_QUESTIONS];
+export function shuffleQuestionOptions(
+  options: string[],
+  correctIndex: number,
+): { options: string[]; correctIndex: number } {
+  const tagged = options.map((text, idx) => ({
+    text,
+    isCorrect: idx === correctIndex,
+  }));
+  for (let i = tagged.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tagged[i], tagged[j]] = [tagged[j], tagged[i]];
+  }
+  return {
+    options: tagged.map((item) => item.text),
+    correctIndex: Math.max(
+      0,
+      tagged.findIndex((item) => item.isCorrect),
+    ),
+  };
+}
+
+export function pickQuestionsFromPool(
+  sourcePool: QuizQuestion[],
+  count: number,
+): QuizQuestion[] {
+  if (sourcePool.length === 0 || count <= 0) {
+    return [];
+  }
+  const pool = [...sourcePool];
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [pool[i], pool[j]] = [pool[j], pool[i]];
@@ -390,10 +417,17 @@ export function pickOfflineQuestions(count: number): QuizQuestion[] {
   const result: QuizQuestion[] = [];
   for (let i = 0; i < count; i++) {
     const q = pool[i % pool.length];
+    const shuffled = shuffleQuestionOptions(q.options, q.correctIndex);
     result.push({
       ...q,
       id: `${q.id}-pick-${i}`,
+      options: shuffled.options,
+      correctIndex: shuffled.correctIndex,
     });
   }
   return result;
+}
+
+export function pickOfflineQuestions(count: number): QuizQuestion[] {
+  return pickQuestionsFromPool(OFFLINE_ELEMENTARY_AI_QUESTIONS, count);
 }

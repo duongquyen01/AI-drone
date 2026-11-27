@@ -34,8 +34,8 @@ export function LeaderboardModal({
   const winner = sortedTeams[0];
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-slate-900/45 p-4 sm:p-6">
-      <div className="w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-slate-900/45 p-4 sm:items-center sm:p-6">
+      <div className="my-auto w-full max-w-3xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="border-b border-slate-100 px-6 py-5 sm:px-8">
           {isFinalPodium ? (
@@ -185,7 +185,7 @@ export function LeaderboardModal({
                 className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-5 py-3.5 text-base font-bold text-white shadow-sm hover:bg-sky-700"
               >
                 <RotateCcw className="h-5 w-5" />
-                <span>Chơi ván mới (Tạo câu hỏi mới)</span>
+                <span>Chơi ván mới (Trộn lại câu hỏi)</span>
               </button>
               <button
                 type="button"

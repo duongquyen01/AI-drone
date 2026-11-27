@@ -1,18 +1,20 @@
-import { Play, RotateCcw, Sparkles, Trophy, Users, User } from "lucide-react";
-import type { GameMode, QuestionSource, Team } from "../types/game.ts";
+import { BookOpen, ClipboardPaste, Layers, Play, RotateCcw, Trophy, User, Users } from "lucide-react";
+import type { GameMode, QuestionSource, QuizQuestion, Team } from "../types/game.ts";
 
 interface LobbySetupProps {
   mode: GameMode;
   teamCount: number;
   roundsPerTeam: number;
   questionSource: QuestionSource;
-  aiConfigured: boolean | null;
+  customQuestions: QuizQuestion[];
+  builtInCount: number;
   teams: Team[];
   savedBestSoloScore: number;
   onModeChange: (mode: GameMode) => void;
   onTeamCountChange: (count: number) => void;
   onRoundsChange: (rounds: number) => void;
   onQuestionSourceChange: (source: QuestionSource) => void;
+  onOpenQuestionManager: () => void;
   onTeamNameChange: (teamId: number, name: string) => void;
   onResetTeamNames: () => void;
   onStartGame: () => void;
@@ -23,22 +25,32 @@ export function LobbySetup({
   teamCount,
   roundsPerTeam,
   questionSource,
-  aiConfigured,
+  customQuestions,
+  builtInCount,
   teams,
   savedBestSoloScore,
   onModeChange,
   onTeamCountChange,
   onRoundsChange,
   onQuestionSourceChange,
+  onOpenQuestionManager,
   onTeamNameChange,
   onResetTeamNames,
   onStartGame,
 }: LobbySetupProps) {
   const activeTeams = mode === "solo" ? teams.slice(0, 1) : teams.slice(0, teamCount);
+  const customCount = customQuestions.length;
+  const isCustomEmpty = questionSource === "custom" && customCount === 0;
+  const activePoolCount =
+    questionSource === "builtin"
+      ? builtInCount
+      : questionSource === "custom"
+        ? customCount
+        : builtInCount + customCount;
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center overflow-y-auto bg-slate-900/35 p-4 sm:p-6">
-      <div className="w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+    <div className="fixed inset-0 z-30 flex items-start justify-center overflow-y-auto bg-slate-900/35 p-4 sm:items-center sm:p-6">
+      <div className="my-auto w-full max-w-4xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 px-6 py-5 sm:px-8">
           <div>
@@ -46,7 +58,7 @@ export function LobbySetup({
               Nông Trại AI 3D
             </h1>
             <p className="mt-1 text-sm text-slate-600">
-              Trả lời trắc nghiệm kiến thức AI tiểu học · Mở khóa 30 giây lái drone tưới cây
+              Trả lời trắc nghiệm từ bộ đề có sẵn hoặc tự dán câu hỏi · Mở khóa 30 giây lái drone tưới cây
             </p>
           </div>
           {savedBestSoloScore > 0 && (
@@ -152,39 +164,66 @@ export function LobbySetup({
               </div>
             </div>
 
-            {/* Question Source */}
+            {/* Question Bank Settings (Built-in + Copy-Paste) */}
             <div>
-              <label className="block text-sm font-bold text-slate-800">
-                Nguồn câu hỏi AI tiểu học
-              </label>
-              <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-sm font-bold text-slate-800">
+                  Bộ câu hỏi trò chơi
+                </label>
                 <button
                   type="button"
-                  onClick={() => onQuestionSourceChange("ai")}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors sm:text-sm whitespace-nowrap ${
-                    questionSource === "ai"
-                      ? "bg-white text-sky-700 shadow-sm"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
+                  onClick={onOpenQuestionManager}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-xs font-bold text-sky-700 hover:bg-sky-100"
                 >
-                  <Sparkles className="h-4 w-4 shrink-0" />
-                  <span>Tạo mới bằng AI</span>
+                  <ClipboardPaste className="h-3.5 w-3.5" />
+                  <span>Nhập / Cài đặt câu hỏi</span>
                 </button>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
                 <button
                   type="button"
-                  onClick={() => onQuestionSourceChange("offline")}
-                  className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors sm:text-sm whitespace-nowrap ${
-                    questionSource === "offline"
+                  onClick={() => onQuestionSourceChange("builtin")}
+                  className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    questionSource === "builtin"
                       ? "bg-white text-slate-900 shadow-sm"
                       : "text-slate-600 hover:text-slate-900"
                   }`}
                 >
-                  <span>Bộ câu hỏi có sẵn</span>
+                  <BookOpen className="h-3.5 w-3.5 shrink-0" />
+                  <span>Có sẵn ({builtInCount})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuestionSourceChange("custom")}
+                  className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    questionSource === "custom"
+                      ? "bg-white text-sky-700 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <ClipboardPaste className="h-3.5 w-3.5 shrink-0" />
+                  <span>Tự nhập ({customCount})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onQuestionSourceChange("mixed")}
+                  className={`flex items-center justify-center gap-1 rounded-lg px-2 py-2 text-xs font-semibold transition-colors whitespace-nowrap ${
+                    questionSource === "mixed"
+                      ? "bg-white text-emerald-700 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <Layers className="h-3.5 w-3.5 shrink-0" />
+                  <span>Kết hợp ({builtInCount + customCount})</span>
                 </button>
               </div>
-              {aiConfigured === false && (
+              {isCustomEmpty ? (
                 <p className="mt-2 text-xs leading-relaxed text-amber-700">
-                  Chưa phát hiện GEMINI_API_KEY trong Settings &gt; Secrets. Đang chọn Bộ câu hỏi có sẵn (27 câu AI tiểu học) để chơi ngay.
+                  Chưa có câu hỏi tự nhập. Hãy nhấn &ldquo;Nhập / Cài đặt câu hỏi&rdquo; để dán câu hỏi từ công cụ bên ngoài trước khi bắt đầu.
+                </p>
+              ) : (
+                <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                  Đang sẵn sàng <span className="font-mono font-bold text-slate-700">{activePoolCount}</span> câu hỏi sẽ được xáo trộn ngẫu nhiên cho ván chơi.
                 </p>
               )}
             </div>
@@ -193,7 +232,7 @@ export function LobbySetup({
             <div className="rounded-xl border border-sky-100 bg-sky-50/70 p-4 text-xs leading-relaxed text-slate-700 sm:text-sm">
               <p className="font-bold text-slate-900">Luật chơi nhanh</p>
               <ul className="mt-1.5 space-y-1">
-                <li>• Trả lời đúng câu hỏi AI: Mở khóa đủ 30 giây bay (+5 điểm thưởng).</li>
+                <li>• Trả lời đúng câu hỏi: Mở khóa đủ 30 giây bay (+5 điểm thưởng).</li>
                 <li>• Trả lời sai: Vẫn được bay nhưng thời gian rút còn 15 giây.</li>
                 <li>• Tưới nở hoa mỗi cây nhận 10 điểm, tưới liên tiếp nhận thêm điểm chuỗi.</li>
               </ul>
@@ -247,8 +286,9 @@ export function LobbySetup({
             <div className="mt-6">
               <button
                 type="button"
+                disabled={isCustomEmpty}
                 onClick={onStartGame}
-                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-sky-600 px-6 py-4 text-base font-bold text-white shadow-md transition-colors hover:bg-sky-700 active:bg-sky-800"
+                className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-sky-600 px-6 py-4 text-base font-bold text-white shadow-md transition-colors hover:bg-sky-700 active:bg-sky-800 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 <Play className="h-5 w-5 fill-current" />
                 <span>

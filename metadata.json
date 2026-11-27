@@ -1,6 +1,5 @@
 {
   "name": "Nông Trại AI 3D - Drone Tưới Cây",
-  "description": "Trò chơi 3D phong cách tươi sáng dành cho học sinh tiểu học: trả lời trắc nghiệm kiến thức AI tạo mới bằng Gemini để lái drone tưới cây trong 30 giây, hỗ trợ chơi đơn hoặc chia tối đa 9 đội.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "description": "Trò chơi 3D phong cách tươi sáng dành cho học sinh tiểu học: trả lời trắc nghiệm từ bộ câu hỏi có sẵn hoặc copy-paste từ công cụ thứ 3 để lái drone tưới cây trong 30 giây, hỗ trợ chơi đơn hoặc chia tối đa 9 đội.",
+  "requestFramePermissions": []
 }
