@@ -30,9 +30,11 @@ export function FlightHUD({
         {/* Left: Team & Round */}
         <div className="flex min-w-0 items-center gap-2.5">
           <span
-            className="h-3.5 w-3.5 shrink-0 rounded-full"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm shadow-xs"
             style={{ backgroundColor: team.color }}
-          />
+          >
+            {team.avatar}
+          </span>
           <span className="truncate text-sm font-bold text-slate-900 sm:text-base">
             {team.name}
           </span>

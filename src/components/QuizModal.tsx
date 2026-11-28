@@ -75,11 +75,13 @@ export function QuizModal({
       <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
         {/* Turn & Topic Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <span
-              className="h-4 w-4 shrink-0 rounded-full"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm shadow-xs"
               style={{ backgroundColor: team.color }}
-            />
+            >
+              {team.avatar}
+            </span>
             <span className="text-base font-bold text-slate-900">{team.name}</span>
             <span className="text-slate-300" aria-hidden="true">
               ·

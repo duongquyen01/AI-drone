@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { soundEngine } from "./audio/soundEngine.ts";
 import { DroneArenaCanvas, type JoystickVector } from "./components/DroneArenaCanvas.tsx";
 import { FlightHUD } from "./components/FlightHUD.tsx";
@@ -12,9 +12,10 @@ import {
   pickQuestionsFromPool,
 } from "./data/offlineQuestions.ts";
 import {
+  CHARACTER_PRESETS,
   FLIGHT_SECONDS_CORRECT,
   QUIZ_CORRECT_BONUS,
-  TEAM_PRESETS,
+  type CustomQuestionSet,
   type FlightHudState,
   type GameMode,
   type GamePhase,
@@ -25,12 +26,16 @@ import {
 } from "./types/game.ts";
 
 const BEST_SCORE_STORAGE_KEY = "nong_trai_ai_best_solo_score";
-const CUSTOM_QUESTIONS_STORAGE_KEY = "nong_trai_ai_custom_questions_v1";
+const LEGACY_CUSTOM_QUESTIONS_STORAGE_KEY = "nong_trai_ai_custom_questions_v1";
+const CUSTOM_SETS_STORAGE_KEY = "nong_trai_ai_custom_question_sets_v2";
+const SELECTED_SET_STORAGE_KEY = "nong_trai_ai_selected_set_id_v2";
 
 function buildInitialTeams(): Team[] {
-  return TEAM_PRESETS.map((preset, idx) => ({
+  return CHARACTER_PRESETS.slice(0, 9).map((preset, idx) => ({
     id: idx + 1,
-    name: preset.defaultName,
+    characterId: preset.id,
+    name: preset.name,
+    avatar: preset.avatar,
     color: preset.color,
     badgeTextColor: preset.badgeTextColor,
     score: 0,
@@ -50,26 +55,80 @@ function readSavedBestScore(): number {
   }
 }
 
-function readSavedCustomQuestions(): QuizQuestion[] {
+function isValidQuizQuestion(q: unknown): q is QuizQuestion {
+  if (!q || typeof q !== "object") return false;
+  const rec = q as Record<string, unknown>;
+  return (
+    typeof rec.id === "string" &&
+    typeof rec.question === "string" &&
+    Array.isArray(rec.options) &&
+    rec.options.length >= 2 &&
+    typeof rec.correctIndex === "number" &&
+    rec.correctIndex >= 0 &&
+    rec.correctIndex < rec.options.length
+  );
+}
+
+function readSavedCustomSets(): CustomQuestionSet[] {
   try {
-    const raw = localStorage.getItem(CUSTOM_QUESTIONS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (q): q is QuizQuestion =>
-        Boolean(q) &&
-        typeof q.id === "string" &&
-        typeof q.question === "string" &&
-        Array.isArray(q.options) &&
-        q.options.length >= 2 &&
-        typeof q.correctIndex === "number" &&
-        q.correctIndex >= 0 &&
-        q.correctIndex < q.options.length,
-    );
+    const rawV2 = localStorage.getItem(CUSTOM_SETS_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2);
+      if (Array.isArray(parsed)) {
+        return parsed
+          .filter((item): item is CustomQuestionSet => {
+            if (!item || typeof item !== "object") return false;
+            const rec = item as Record<string, unknown>;
+            return (
+              typeof rec.id === "string" &&
+              typeof rec.name === "string" &&
+              Array.isArray(rec.questions)
+            );
+          })
+          .map((set) => ({
+            id: set.id,
+            name: set.name.trim() || "Bộ câu hỏi đã lưu",
+            createdAt:
+              typeof set.createdAt === "number" ? set.createdAt : Date.now(),
+            questions: set.questions.filter(isValidQuizQuestion),
+          }))
+          .filter((set) => set.questions.length > 0);
+      }
+    }
+
+    // One-time migration from legacy v1 flat array
+    const rawLegacy = localStorage.getItem(LEGACY_CUSTOM_QUESTIONS_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy);
+      if (Array.isArray(parsedLegacy)) {
+        const valid = parsedLegacy.filter(isValidQuizQuestion);
+        if (valid.length > 0) {
+          return [
+            {
+              id: "migrated-legacy",
+              name: "Bộ câu hỏi đã lưu",
+              createdAt: Date.now(),
+              questions: valid,
+            },
+          ];
+        }
+      }
+    }
   } catch {
-    return [];
+    // ignore storage errors
   }
+  return [];
+}
+
+function readSavedSelectedSetId(initialSets: CustomQuestionSet[]): string {
+  try {
+    const raw = localStorage.getItem(SELECTED_SET_STORAGE_KEY);
+    if (raw === "all") return "all";
+    if (raw && initialSets.some((s) => s.id === raw)) return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return initialSets[0]?.id ?? "all";
 }
 
 export default function App() {
@@ -77,24 +136,50 @@ export default function App() {
   const [mode, setMode] = useState<GameMode>("teams");
   const [teamCount, setTeamCount] = useState<number>(4);
   const [roundsPerTeam, setRoundsPerTeam] = useState<number>(2);
-  const [customQuestions, setCustomQuestions] = useState<QuizQuestion[]>(
-    readSavedCustomQuestions,
+  const [customSets, setCustomSets] = useState<CustomQuestionSet[]>(
+    readSavedCustomSets,
+  );
+  const [selectedSetId, setSelectedSetId] = useState<string>(() =>
+    readSavedSelectedSetId(readSavedCustomSets()),
   );
   const [questionSource, setQuestionSource] = useState<QuestionSource>("builtin");
   const [isQuestionManagerOpen, setIsQuestionManagerOpen] = useState<boolean>(false);
   const [teams, setTeams] = useState<Team[]>(buildInitialTeams);
   const [savedBestSoloScore, setSavedBestSoloScore] = useState<number>(readSavedBestScore);
 
+  const effectiveSelectedSetId = useMemo(() => {
+    if (selectedSetId === "all") return "all";
+    if (customSets.some((s) => s.id === selectedSetId)) return selectedSetId;
+    return customSets[0]?.id ?? "all";
+  }, [customSets, selectedSetId]);
+
+  const activeCustomQuestions = useMemo(() => {
+    if (customSets.length === 0) return [];
+    if (effectiveSelectedSetId === "all") {
+      return customSets.flatMap((s) => s.questions);
+    }
+    return (
+      customSets.find((s) => s.id === effectiveSelectedSetId)?.questions ??
+      customSets[0]?.questions ??
+      []
+    );
+  }, [customSets, effectiveSelectedSetId]);
+
   useEffect(() => {
     try {
-      localStorage.setItem(
-        CUSTOM_QUESTIONS_STORAGE_KEY,
-        JSON.stringify(customQuestions),
-      );
+      localStorage.setItem(CUSTOM_SETS_STORAGE_KEY, JSON.stringify(customSets));
     } catch {
       // ignore storage errors
     }
-  }, [customQuestions]);
+  }, [customSets]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SELECTED_SET_STORAGE_KEY, effectiveSelectedSetId);
+    } catch {
+      // ignore storage errors
+    }
+  }, [effectiveSelectedSetId]);
 
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [turnIndex, setTurnIndex] = useState<number>(0);
@@ -129,60 +214,179 @@ export default function App() {
   const currentRoundNumber = Math.floor(turnIndex / activeTeamCount) + 1;
   const currentQuestion = questions[turnIndex] ?? questions[0];
 
-  const handleTeamNameChange = (teamId: number, name: string) => {
-    setTeams((prev) =>
-      prev.map((t) => (t.id === teamId ? { ...t, name } : t)),
-    );
-  };
+  const handleSelectCharacter = useCallback(
+    (teamId: number, characterId: string) => {
+      const targetPreset = CHARACTER_PRESETS.find((p) => p.id === characterId);
+      if (!targetPreset) return;
 
-  const handleResetTeamNames = () => {
-    setTeams((prev) =>
-      prev.map((t, idx) => ({
-        ...t,
-        name: TEAM_PRESETS[idx]?.defaultName ?? `Đội ${idx + 1}`,
-      })),
-    );
-  };
+      setTeams((prev) => {
+        const currentTeamSlot = prev.find((t) => t.id === teamId);
+        if (!currentTeamSlot || currentTeamSlot.characterId === characterId) {
+          return prev;
+        }
+        const holder = prev.find(
+          (t) => t.id !== teamId && t.characterId === characterId,
+        );
 
-  const handleImportQuestions = (
-    imported: QuizQuestion[],
-    importMode: "append" | "replace",
-  ) => {
-    setCustomQuestions((prev) =>
-      importMode === "replace" ? imported : [...prev, ...imported],
-    );
-    if (questionSource === "builtin" && imported.length > 0) {
-      setQuestionSource("custom");
+        return prev.map((t) => {
+          if (t.id === teamId) {
+            return {
+              ...t,
+              characterId: targetPreset.id,
+              name: targetPreset.name,
+              avatar: targetPreset.avatar,
+              color: targetPreset.color,
+              badgeTextColor: targetPreset.badgeTextColor,
+            };
+          }
+          if (holder && t.id === holder.id) {
+            return {
+              ...t,
+              characterId: currentTeamSlot.characterId,
+              name: currentTeamSlot.name,
+              avatar: currentTeamSlot.avatar,
+              color: currentTeamSlot.color,
+              badgeTextColor: currentTeamSlot.badgeTextColor,
+            };
+          }
+          return t;
+        });
+      });
+    },
+    [],
+  );
+
+  const handleRandomizeCharacters = useCallback(() => {
+    const pool = [...CHARACTER_PRESETS];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
     }
-  };
+    setTeams((prev) =>
+      prev.map((t, idx) => {
+        const preset = pool[idx];
+        return {
+          ...t,
+          characterId: preset.id,
+          name: preset.name,
+          avatar: preset.avatar,
+          color: preset.color,
+          badgeTextColor: preset.badgeTextColor,
+        };
+      }),
+    );
+  }, []);
 
-  const handleRemoveCustomQuestion = (id: string) => {
-    setCustomQuestions((prev) => prev.filter((q) => q.id !== id));
-  };
+  const handleCreateQuestionSet = useCallback(
+    (rawName: string, imported: QuizQuestion[]) => {
+      if (imported.length === 0) return;
+      const newSetId = `set-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      setCustomSets((prev) => {
+        const cleanName =
+          rawName.trim() ||
+          `Bộ ${prev.length + 1} · ${imported[0]?.topic || "Tự nhập"}`;
+        const nextSet: CustomQuestionSet = {
+          id: newSetId,
+          name: cleanName,
+          createdAt: Date.now(),
+          questions: imported,
+        };
+        return [nextSet, ...prev];
+      });
+      setSelectedSetId(newSetId);
+      if (questionSource === "builtin") {
+        setQuestionSource("custom");
+      }
+    },
+    [questionSource],
+  );
 
-  const handleClearCustomQuestions = () => {
-    setCustomQuestions([]);
-  };
+  const handleAppendToQuestionSet = useCallback(
+    (targetSetId: string, imported: QuizQuestion[]) => {
+      if (imported.length === 0) return;
+      const exists = customSets.some((s) => s.id === targetSetId);
+      if (!exists || targetSetId === "all") {
+        handleCreateQuestionSet("", imported);
+        return;
+      }
+
+      setCustomSets((prev) =>
+        prev.map((s) =>
+          s.id === targetSetId
+            ? { ...s, questions: [...s.questions, ...imported] }
+            : s,
+        ),
+      );
+      setSelectedSetId(targetSetId);
+      if (questionSource === "builtin") {
+        setQuestionSource("custom");
+      }
+    },
+    [customSets, handleCreateQuestionSet, questionSource],
+  );
+
+  const handleRenameQuestionSet = useCallback((setId: string, nextName: string) => {
+    const trimmed = nextName.trim();
+    if (!trimmed) return;
+    setCustomSets((prev) =>
+      prev.map((s) => (s.id === setId ? { ...s, name: trimmed } : s)),
+    );
+  }, []);
+
+  const handleDeleteQuestionSet = useCallback(
+    (setId: string) => {
+      setCustomSets((prev) => {
+        const remaining = prev.filter((s) => s.id !== setId);
+        if (effectiveSelectedSetId === setId) {
+          setSelectedSetId(remaining[0]?.id ?? "all");
+        }
+        return remaining;
+      });
+    },
+    [effectiveSelectedSetId],
+  );
+
+  const handleRemoveQuestionFromSet = useCallback(
+    (setId: string, questionId: string) => {
+      setCustomSets((prev) => {
+        const updated = prev
+          .map((s) =>
+            s.id === setId
+              ? { ...s, questions: s.questions.filter((q) => q.id !== questionId) }
+              : s,
+          )
+          .filter((s) => s.questions.length > 0);
+        if (
+          effectiveSelectedSetId !== "all" &&
+          !updated.some((s) => s.id === effectiveSelectedSetId)
+        ) {
+          setSelectedSetId(updated[0]?.id ?? "all");
+        }
+        return updated;
+      });
+    },
+    [effectiveSelectedSetId],
+  );
+
+  const handleClearAllSets = useCallback(() => {
+    setCustomSets([]);
+    setSelectedSetId("all");
+  }, []);
 
   const resetScoresForSession = useCallback(() => {
     setTeams((prev) =>
-      prev.map((t, idx) => ({
+      prev.map((t) => ({
         ...t,
-        name:
-          t.name.trim() ||
-          (mode === "solo" && idx === 0
-            ? "Phi công nhí"
-            : TEAM_PRESETS[idx]?.defaultName ?? `Đội ${idx + 1}`),
         score: 0,
         plantsWatered: 0,
         correctAnswers: 0,
         totalAnswers: 0,
       })),
     );
-  }, [mode]);
+  }, []);
 
   const startSession = useCallback(() => {
-    if (questionSource === "custom" && customQuestions.length === 0) {
+    if (questionSource === "custom" && activeCustomQuestions.length === 0) {
       setIsQuestionManagerOpen(true);
       return;
     }
@@ -191,8 +395,8 @@ export default function App() {
       questionSource === "builtin"
         ? OFFLINE_ELEMENTARY_AI_QUESTIONS
         : questionSource === "custom"
-          ? customQuestions
-          : [...customQuestions, ...OFFLINE_ELEMENTARY_AI_QUESTIONS];
+          ? activeCustomQuestions
+          : [...activeCustomQuestions, ...OFFLINE_ELEMENTARY_AI_QUESTIONS];
 
     if (pool.length === 0) {
       setIsQuestionManagerOpen(true);
@@ -207,8 +411,8 @@ export default function App() {
     setQuestions(pickQuestionsFromPool(pool, neededQuestions));
     setPhase("quiz");
   }, [
+    activeCustomQuestions,
     activeTeamCount,
-    customQuestions,
     questionSource,
     resetScoresForSession,
     roundsPerTeam,
@@ -289,6 +493,7 @@ export default function App() {
       setTurnSummary({
         teamId: currentTeam.id,
         teamName: currentTeam.name,
+        teamAvatar: currentTeam.avatar,
         teamColor: currentTeam.color,
         roundNumber: currentRoundNumber,
         totalRounds: roundsPerTeam,
@@ -306,6 +511,7 @@ export default function App() {
     },
     [
       currentRoundNumber,
+      currentTeam.avatar,
       currentTeam.color,
       currentTeam.id,
       currentTeam.name,
@@ -359,35 +565,36 @@ export default function App() {
           teamCount={teamCount}
           roundsPerTeam={roundsPerTeam}
           questionSource={questionSource}
-          customQuestions={customQuestions}
+          customSets={customSets}
+          selectedSetId={effectiveSelectedSetId}
+          activeCustomQuestions={activeCustomQuestions}
           builtInCount={OFFLINE_ELEMENTARY_AI_QUESTIONS.length}
           teams={teams}
           savedBestSoloScore={savedBestSoloScore}
-          onModeChange={(nextMode) => {
-            setMode(nextMode);
-            if (nextMode === "solo" && teams[0]?.name === TEAM_PRESETS[0].defaultName) {
-              handleTeamNameChange(1, "Phi công nhí");
-            } else if (nextMode === "teams" && teams[0]?.name === "Phi công nhí") {
-              handleTeamNameChange(1, TEAM_PRESETS[0].defaultName);
-            }
-          }}
+          onModeChange={setMode}
           onTeamCountChange={setTeamCount}
           onRoundsChange={setRoundsPerTeam}
           onQuestionSourceChange={setQuestionSource}
+          onSelectSetId={setSelectedSetId}
           onOpenQuestionManager={() => setIsQuestionManagerOpen(true)}
-          onTeamNameChange={handleTeamNameChange}
-          onResetTeamNames={handleResetTeamNames}
+          onSelectCharacter={handleSelectCharacter}
+          onRandomizeCharacters={handleRandomizeCharacters}
           onStartGame={startSession}
         />
       )}
 
-      {/* Question Import & Settings Modal (.md / .js) */}
+      {/* Question Import & Saved Sets Manager Modal */}
       {phase === "setup" && isQuestionManagerOpen && (
         <QuestionManagerModal
-          customQuestions={customQuestions}
-          onImportQuestions={handleImportQuestions}
-          onRemoveQuestion={handleRemoveCustomQuestion}
-          onClearAll={handleClearCustomQuestions}
+          customSets={customSets}
+          selectedSetId={effectiveSelectedSetId}
+          onSelectSetId={setSelectedSetId}
+          onCreateSet={handleCreateQuestionSet}
+          onAppendToSet={handleAppendToQuestionSet}
+          onRenameSet={handleRenameQuestionSet}
+          onDeleteSet={handleDeleteQuestionSet}
+          onRemoveQuestion={handleRemoveQuestionFromSet}
+          onClearAllSets={handleClearAllSets}
           onClose={() => setIsQuestionManagerOpen(false)}
         />
       )}

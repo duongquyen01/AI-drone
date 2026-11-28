@@ -47,8 +47,8 @@ export function LeaderboardModal({
                 <div>
                   <h2 className="text-2xl font-extrabold text-slate-900">
                     {mode === "solo"
-                      ? "Hoàn thành nhiệm vụ nông trại!"
-                      : `Quán quân: ${winner?.name}`}
+                      ? `${winner?.avatar ?? ""} ${winner?.name ?? "Hoàn thành nhiệm vụ!"}`
+                      : `Quán quân: ${winner?.avatar ?? ""} ${winner?.name ?? ""}`}
                   </h2>
                   <p className="text-sm text-slate-600">
                     Tổng kết {totalRounds} lượt bay tưới cây ·{" "}
@@ -64,9 +64,11 @@ export function LeaderboardModal({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-3">
                   <span
-                    className="h-4 w-4 shrink-0 rounded-full"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg shadow-xs"
                     style={{ backgroundColor: turnSummary.teamColor }}
-                  />
+                  >
+                    {turnSummary.teamAvatar}
+                  </span>
                   <div>
                     <h2 className="text-xl font-extrabold text-slate-900 sm:text-2xl">
                       Tổng kết lượt: {turnSummary.teamName}
@@ -150,9 +152,11 @@ export function LeaderboardModal({
                         <td className="px-4 py-2.5">
                           <div className="flex items-center gap-2.5">
                             <span
-                              className="h-3 w-3 shrink-0 rounded-full"
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-xs shadow-xs"
                               style={{ backgroundColor: t.color }}
-                            />
+                            >
+                              {t.avatar}
+                            </span>
                             <span className="font-bold text-slate-900">{t.name}</span>
                           </div>
                         </td>
@@ -204,7 +208,7 @@ export function LeaderboardModal({
                 className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-sky-600 px-6 py-4 text-base font-bold text-white shadow-md hover:bg-sky-700"
               >
                 <span>
-                  Lượt tiếp theo: {nextTeam.name} (Lượt {nextRoundNumber}/{totalRounds})
+                  Lượt tiếp theo: {nextTeam.avatar} {nextTeam.name} (Lượt {nextRoundNumber}/{totalRounds})
                 </span>
                 <ArrowRight className="h-5 w-5" />
               </button>

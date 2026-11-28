@@ -1,12 +1,35 @@
-import { BookOpen, ClipboardPaste, Layers, Play, RotateCcw, Trophy, User, Users } from "lucide-react";
-import type { GameMode, QuestionSource, QuizQuestion, Team } from "../types/game.ts";
+import { useState } from "react";
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  ClipboardPaste,
+  Layers,
+  Lock,
+  Play,
+  Shuffle,
+  Trophy,
+  User,
+  Users,
+  X,
+} from "lucide-react";
+import {
+  CHARACTER_PRESETS,
+  type CustomQuestionSet,
+  type GameMode,
+  type QuestionSource,
+  type QuizQuestion,
+  type Team,
+} from "../types/game.ts";
 
 interface LobbySetupProps {
   mode: GameMode;
   teamCount: number;
   roundsPerTeam: number;
   questionSource: QuestionSource;
-  customQuestions: QuizQuestion[];
+  customSets: CustomQuestionSet[];
+  selectedSetId: string;
+  activeCustomQuestions: QuizQuestion[];
   builtInCount: number;
   teams: Team[];
   savedBestSoloScore: number;
@@ -14,9 +37,10 @@ interface LobbySetupProps {
   onTeamCountChange: (count: number) => void;
   onRoundsChange: (rounds: number) => void;
   onQuestionSourceChange: (source: QuestionSource) => void;
+  onSelectSetId: (setId: string) => void;
   onOpenQuestionManager: () => void;
-  onTeamNameChange: (teamId: number, name: string) => void;
-  onResetTeamNames: () => void;
+  onSelectCharacter: (teamId: number, characterId: string) => void;
+  onRandomizeCharacters: () => void;
   onStartGame: () => void;
 }
 
@@ -25,7 +49,9 @@ export function LobbySetup({
   teamCount,
   roundsPerTeam,
   questionSource,
-  customQuestions,
+  customSets,
+  selectedSetId,
+  activeCustomQuestions,
   builtInCount,
   teams,
   savedBestSoloScore,
@@ -33,13 +59,22 @@ export function LobbySetup({
   onTeamCountChange,
   onRoundsChange,
   onQuestionSourceChange,
+  onSelectSetId,
   onOpenQuestionManager,
-  onTeamNameChange,
-  onResetTeamNames,
+  onSelectCharacter,
+  onRandomizeCharacters,
   onStartGame,
 }: LobbySetupProps) {
+  const [editingTeamId, setEditingTeamId] = useState<number | null>(null);
+
   const activeTeams = mode === "solo" ? teams.slice(0, 1) : teams.slice(0, teamCount);
-  const customCount = customQuestions.length;
+  const editingTeam =
+    editingTeamId !== null
+      ? activeTeams.find((t) => t.id === editingTeamId) ?? null
+      : null;
+
+  const customCount = activeCustomQuestions.length;
+  const totalSavedCount = customSets.reduce((sum, s) => sum + s.questions.length, 0);
   const isCustomEmpty = questionSource === "custom" && customCount === 0;
   const activePoolCount =
     questionSource === "builtin"
@@ -72,7 +107,7 @@ export function LobbySetup({
         {/* Main Configuration Grid */}
         <div className="grid gap-6 p-6 sm:p-8 lg:grid-cols-12">
           {/* Left Column: Game Settings */}
-          <div className="space-y-6 lg:col-span-6">
+          <div className="space-y-5 lg:col-span-6">
             {/* Mode Switcher */}
             <div>
               <label className="block text-sm font-bold text-slate-800">
@@ -111,10 +146,10 @@ export function LobbySetup({
               <div>
                 <div className="flex items-center justify-between">
                   <label className="text-sm font-bold text-slate-800">
-                    Số lượng đội thi đấu
+                    Số lượng nhóm thi đấu
                   </label>
                   <span className="font-mono text-sm font-bold text-sky-700 tabular-nums">
-                    {teamCount} đội
+                    {teamCount} nhóm
                   </span>
                 </div>
                 <div className="mt-2 grid grid-cols-8 gap-1.5">
@@ -140,7 +175,7 @@ export function LobbySetup({
             <div>
               <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-slate-800">
-                  Số lượt bay mỗi {mode === "solo" ? "ván" : "đội"}
+                  Số lượt bay mỗi {mode === "solo" ? "ván" : "nhóm"}
                 </label>
                 <span className="font-mono text-sm font-bold text-emerald-700 tabular-nums">
                   {roundsPerTeam} lượt
@@ -164,7 +199,7 @@ export function LobbySetup({
               </div>
             </div>
 
-            {/* Question Bank Settings (Built-in + Copy-Paste) */}
+            {/* Question Bank Settings (Built-in + Saved Sets) */}
             <div>
               <div className="flex items-center justify-between gap-2">
                 <label className="text-sm font-bold text-slate-800">
@@ -217,9 +252,38 @@ export function LobbySetup({
                   <span>Kết hợp ({builtInCount + customCount})</span>
                 </button>
               </div>
+
+              {customSets.length > 0 && questionSource !== "builtin" && (
+                <div className="mt-2">
+                  <label
+                    htmlFor="lobby-saved-set-select"
+                    className="block text-[11px] font-semibold text-slate-600"
+                  >
+                    Chọn bộ câu hỏi đã lưu:
+                  </label>
+                  <select
+                    id="lobby-saved-set-select"
+                    value={selectedSetId}
+                    onChange={(e) => onSelectSetId(e.target.value)}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-sky-500 focus:bg-white"
+                  >
+                    {customSets.map((set) => (
+                      <option key={set.id} value={set.id}>
+                        {set.name} ({set.questions.length} câu)
+                      </option>
+                    ))}
+                    {customSets.length >= 2 && (
+                      <option value="all">
+                        Tất cả các bộ đã lưu ({totalSavedCount} câu)
+                      </option>
+                    )}
+                  </select>
+                </div>
+              )}
+
               {isCustomEmpty ? (
                 <p className="mt-2 text-xs leading-relaxed text-amber-700">
-                  Chưa có câu hỏi tự nhập. Hãy nhấn &ldquo;Nhập / Cài đặt câu hỏi&rdquo; để dán câu hỏi từ công cụ bên ngoài trước khi bắt đầu.
+                  Chưa có câu hỏi tự nhập. Hãy nhấn &ldquo;Nhập / Cài đặt câu hỏi&rdquo; để dán và lưu bộ câu hỏi trước khi bắt đầu.
                 </p>
               ) : (
                 <p className="mt-2 text-xs leading-relaxed text-slate-500">
@@ -239,47 +303,79 @@ export function LobbySetup({
             </div>
           </div>
 
-          {/* Right Column: Team Roster / Player Name */}
+          {/* Right Column: Character Selection & Fixed Team Names */}
           <div className="flex flex-col justify-between lg:col-span-6">
             <div>
-              <div className="flex items-center justify-between">
-                <label className="text-sm font-bold text-slate-800">
-                  {mode === "solo" ? "2. Tên phi công nhí" : `2. Danh sách ${teamCount} đội`}
-                </label>
-                {mode === "teams" && (
-                  <button
-                    type="button"
-                    onClick={onResetTeamNames}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 hover:text-slate-800"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>Tên mặc định</span>
-                  </button>
-                )}
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <label className="text-sm font-bold text-slate-800">
+                    {mode === "solo"
+                      ? "2. Chọn nhân vật của bạn"
+                      : `2. Chọn nhân vật cho ${teamCount} nhóm`}
+                  </label>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {mode === "solo"
+                      ? "Tên cố định theo nhân vật đã chọn · Bấm vào nhân vật để đổi"
+                      : "Tên nhóm cố định theo nhân vật đã chọn · Bấm vào nhóm để đổi nhân vật"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onRandomizeCharacters}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <Shuffle className="h-3.5 w-3.5" />
+                  <span>Chọn ngẫu nhiên</span>
+                </button>
               </div>
 
-              <div className="mt-2 grid max-h-72 grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-1">
-                {activeTeams.map((team, idx) => (
-                  <div
-                    key={team.id}
-                    className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2"
-                  >
-                    <span
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg font-mono text-xs font-bold text-white"
-                      style={{ backgroundColor: team.color }}
+              <div className="mt-3 grid max-h-[21rem] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-1">
+                {activeTeams.map((team, idx) => {
+                  const preset = CHARACTER_PRESETS.find(
+                    (p) => p.id === team.characterId,
+                  );
+                  return (
+                    <button
+                      key={team.id}
+                      type="button"
+                      onClick={() => setEditingTeamId(team.id)}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2.5 text-left transition-colors hover:border-sky-400 hover:bg-sky-50/60"
                     >
-                      {idx + 1}
-                    </span>
-                    <input
-                      type="text"
-                      value={team.name}
-                      maxLength={24}
-                      onChange={(e) => onTeamNameChange(team.id, e.target.value)}
-                      placeholder={mode === "solo" ? "Phi công nhí" : `Đội ${idx + 1}`}
-                      className="w-full bg-transparent text-sm font-semibold text-slate-900 outline-none placeholder:text-slate-400"
-                    />
-                  </div>
-                ))}
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-lg shadow-sm"
+                          style={{ backgroundColor: team.color }}
+                        >
+                          {team.avatar}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono text-[11px] font-bold text-slate-400">
+                              {mode === "solo" ? "Người chơi" : `Nhóm ${idx + 1}`}
+                            </span>
+                            <Lock
+                              className="h-3 w-3 text-slate-400"
+                              aria-label="Tên cố định theo nhân vật"
+                            />
+                          </div>
+                          <p className="truncate text-sm font-bold text-slate-900">
+                            {team.name}
+                          </p>
+                          {preset && (
+                            <p className="truncate text-[11px] text-slate-500">
+                              {preset.tagline}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-sky-700 shadow-xs">
+                        <ArrowLeftRight className="h-3 w-3" />
+                        <span>Đổi</span>
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -299,6 +395,88 @@ export function LobbySetup({
           </div>
         </div>
       </div>
+
+      {/* Character Picker Sub-Modal */}
+      {editingTeam && (
+        <div className="fixed inset-0 z-40 flex items-start justify-center overflow-y-auto bg-slate-900/55 p-4 sm:items-center sm:p-6">
+          <div className="my-auto w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 sm:text-xl">
+                  {mode === "solo"
+                    ? "Chọn nhân vật của bạn"
+                    : `Chọn nhân vật cho Nhóm ${activeTeams.findIndex((t) => t.id === editingTeam.id) + 1}`}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  Tên nhóm và màu drone sẽ tự động cố định theo nhân vật được chọn.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingTeamId(null)}
+                aria-label="Đóng bảng chọn nhân vật"
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid max-h-[70vh] grid-cols-1 gap-2.5 overflow-y-auto p-5 sm:grid-cols-2 md:grid-cols-3">
+              {CHARACTER_PRESETS.map((preset) => {
+                const isSelected = editingTeam.characterId === preset.id;
+                const usedByIdx = activeTeams.findIndex(
+                  (t) => t.id !== editingTeam.id && t.characterId === preset.id,
+                );
+                const usedByOther = mode === "teams" && usedByIdx !== -1;
+
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectCharacter(editingTeam.id, preset.id);
+                      setEditingTeamId(null);
+                    }}
+                    className={`flex flex-col justify-between rounded-xl border-2 p-3 text-left transition-all ${
+                      isSelected
+                        ? "border-sky-500 bg-sky-50/80 shadow-sm"
+                        : "border-slate-200 bg-white hover:border-sky-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span
+                        className="flex h-11 w-11 items-center justify-center rounded-xl text-2xl shadow-sm"
+                        style={{ backgroundColor: preset.color }}
+                      >
+                        {preset.avatar}
+                      </span>
+                      {isSelected && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                          <Check className="h-3 w-3" />
+                          Đang chọn
+                        </span>
+                      )}
+                      {usedByOther && (
+                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Nhóm {usedByIdx + 1} · Đổi chỗ
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-2.5">
+                      <p className="text-sm font-extrabold text-slate-900">
+                        {preset.name}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        {preset.tagline}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
